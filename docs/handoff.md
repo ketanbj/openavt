@@ -44,8 +44,7 @@ from openavt.handoff import VoiceContext, VoiceHandoffIssuer, VoiceHandoffReceiv
 signer = Signer.generate("voice-observer")  # Separate from owner/modality keys.
 target = VoiceHandoffReceiver(
     "handoff.sqlite3",
-    audience="target.example",
-    profile_digest=target_profile.digest,
+    profile=target_profile,
     issuers={signer.issuer: signer.public_key},
 )
 
@@ -73,7 +72,10 @@ observer = VoiceHandoffIssuer(
 gateway = Gateway(voice_policy, on_verified=observer)
 ```
 
-`target_profile` is the verifier-selected v2 profile from the shared core;
+`target_profile` is the verifier-selected immutable v2 profile from the shared
+core. The receiver derives its audience, exact action digest and profile digest
+from that profile, and rejects contexts for a different action even when another
+grant would authorize them;
 `voice_policy`, `map_principal`, and `authorize_downstream` are trusted application
 configuration. They are not model tools. The authorizer returns literal `True`
 only after checking the exact action plus the receiving grant's current scope,

@@ -55,13 +55,15 @@ def context(**changes):
 
 @pytest.fixture
 def receiver(tmp_path, shared):
-    crypto, _ = shared
+    crypto, composition = shared
+    from modality_trust.gateway import Action
+
     signer = crypto.Signer.generate("voice-server")
+    profile = composition.CompositionProfile(Action(**context().document["action"]), "target.example")
     now = [100]
     target = VoiceHandoffReceiver(
         tmp_path / "handoff.sqlite3",
-        audience="target.example",
-        profile_digest="a" * 64,
+        profile=profile,
         issuers={signer.issuer: signer.public_key},
         clock=lambda: now[0],
     )
@@ -172,8 +174,7 @@ def test_replay_and_reused_source_ids_survive_reconnect_and_receiver_restart(rec
     target.accept(token, observed, authorize=lambda action: True)
     restarted = VoiceHandoffReceiver(
         target.database,
-        audience=target.audience,
-        profile_digest=target.profile_digest,
+        profile=target.profile,
         issuers=target.issuers,
         clock=lambda: now[0],
     )
@@ -186,6 +187,8 @@ def test_replay_and_reused_source_ids_survive_reconnect_and_receiver_restart(rec
 
 
 def test_issuer_substitution_revocation_and_unsupported_profiles(receiver, shared):
+    from modality_trust.gateway import Action
+
     crypto, composition = shared
     target, signer, _ = receiver
     observed = context()
@@ -197,14 +200,13 @@ def test_issuer_substitution_revocation_and_unsupported_profiles(receiver, share
     with pytest.raises(PermissionError, match="revoked"):
         target.accept(token, observed, authorize=lambda action: True)
     for version in (True, 1, 3):
+        invalid = composition.CompositionProfile(
+            Action(**observed.document["action"]),
+            target.audience,
+        )
+        object.__setattr__(invalid, "_encoded", crypto.canonical(dict(invalid.document, v=version)))
         with pytest.raises(ValueError, match="unsupported"):
-            VoiceHandoffReceiver(
-                target.database,
-                audience=target.audience,
-                profile_digest=target.profile_digest,
-                issuers=target.issuers,
-                profile_version=version,
-            )
+            VoiceHandoffReceiver(target.database, profile=invalid, issuers=target.issuers)
     body = crypto.unpack(token)["protected"]["body"]
     for changes in ({"v": 3}, {"profile_digest": "b" * 64}, {"nonce": "unknown"}):
         challenge = dict(body["challenge"], **changes)
@@ -386,7 +388,11 @@ def test_real_authenticated_request_emits_observation_even_when_result_is_unknow
             serving = asyncio.create_task(business.serve(desk, limit=1))
             with pytest.raises(RequestOutcomeUnknown):
                 await caller.request(
-                    "order.read", resource="order-1", customer="alice", grant="private-owner-grant"
+                    "order.read",
+                    resource="order-1",
+                    customer="alice",
+                    grant="private-owner-grant",
+                    arguments={"item": 1},
                 )
             await serving
         assert len(exported) == 1
@@ -463,3 +469,33 @@ def test_v1_signature_cannot_cross_into_voice_handoff(receiver, shared):
     body = crypto.unpack(v2)["protected"]["body"]
     with pytest.raises(PermissionError):
         target.accept(signer.sign("voice-handoff", body), observed, authorize=lambda action: True)
+
+
+def test_receiver_rejects_action_not_bound_by_pinned_profile_even_with_authority(receiver, shared):
+    target, signer, _ = receiver
+    altered = context(request=request(arguments={"item": 2}))
+    with pytest.raises(ValueError, match="pinned composition profile"):
+        target.challenge(altered)
+    # A configured voice signer cannot relabel another exact action with the
+    # pinned profile digest, even if the downstream authorizer would allow it.
+    _, composition = shared
+    from modality_trust.gateway import Action
+
+    other_profile = composition.CompositionProfile(Action(**altered.document["action"]), target.audience)
+    other = VoiceHandoffReceiver(
+        target.database, profile=other_profile, issuers=target.issuers, clock=target.clock
+    )
+    token = assertion(other, signer, altered, shared)
+    body = shared[0].unpack(token)["protected"]["body"]
+    body["challenge"]["profile_digest"] = target.profile_digest
+    relabeled = composition.sign(signer, "voice-handoff", body)
+    called = []
+
+    def authority(action):
+        called.append(action.digest)
+        return True
+
+    with pytest.raises(PermissionError) as denied:
+        target.accept(relabeled, altered, authorize=authority)
+    assert "action or composition profile" in str(denied.value.__cause__)
+    assert not called

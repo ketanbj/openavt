@@ -157,22 +157,31 @@ class VoiceHandoffReceiver:
     grant expiry/revocation. It must not treat this assertion as a grant.
     """
 
-    def __init__(self, database, *, audience, profile_digest, issuers, clock=None, profile_version=2):
+    def __init__(self, database, *, profile, issuers, clock=None):
         import time
 
-        crypto, _composition, _Action = _shared()
-        if type(profile_version) is not int or profile_version != 2:
+        crypto, composition, Action = _shared()
+        if not isinstance(profile, composition.CompositionProfile):
+            raise ValueError("a supported composition profile is required")
+        document = profile.document
+        if type(document.get("v")) is not int or document["v"] != 2:
             raise ValueError("unsupported composition profile version")
-        if (
-            type(profile_digest) is not str
-            or len(profile_digest) != 64
-            or any(c not in "0123456789abcdef" for c in profile_digest)
-        ):
-            raise ValueError("invalid profile digest")
-        self.database, self.audience = str(database), crypto.identifier(audience)
+        # Reconstruct an immutable supported profile instead of trusting a
+        # caller's digest label or retaining caller-owned source metadata.
+        self.profile = composition.CompositionProfile(
+            Action(**document["action"]),
+            document["audience"],
+            policy_version=document["policy_version"],
+            permitted_assumptions=document["permitted_assumptions"],
+        )
+        if crypto.canonical(document) != crypto.canonical(self.profile.document):
+            raise ValueError("unsupported composition profile")
+        self.database, self.audience = str(database), self.profile.document["audience"]
         if self.database == ":memory:":
             raise ValueError("voice handoff requires a durable replay database")
-        self.profile_digest, self.issuers = profile_digest, dict(issuers)
+        self.profile_digest = self.profile.digest
+        self.request_digest = self.profile.document["request_digest"]
+        self.issuers = dict(issuers)
         for issuer in self.issuers:
             crypto.identifier(issuer)
         self.clock = clock or (lambda: int(time.time()))
@@ -212,8 +221,8 @@ class VoiceHandoffReceiver:
 
         crypto, _composition, _Action = _shared()
         crypto.integer(ttl, 1, 120)
-        if context.document["audience"] != self.audience:
-            raise ValueError("wrong handoff audience")
+        if context.document["audience"] != self.audience or context.action_digest != self.request_digest:
+            raise ValueError("context does not match the pinned composition profile")
         now = crypto.integer(self.clock())
         challenge = dict(
             v=2,
@@ -256,8 +265,12 @@ class VoiceHandoffReceiver:
                 raise ValueError("unexpected handoff semantics or context")
             challenge = body["challenge"]
             _validate_challenge(challenge, context, now=crypto.integer(self.clock()))
-            if challenge["audience"] != self.audience or challenge["profile_digest"] != self.profile_digest:
-                raise ValueError("unconfigured audience or composition profile")
+            if (
+                challenge["audience"] != self.audience
+                or challenge["profile_digest"] != self.profile_digest
+                or context.action_digest != self.request_digest
+            ):
+                raise ValueError("unconfigured audience, action or composition profile")
             document = context.document
             if document["mapping"] != MAPPING:
                 raise ValueError("unsupported voice mapping")
