@@ -1,6 +1,6 @@
 # RFC: Mapping authenticated voice requests to a multimodal handoff
 
-Status: design proposal, not implemented. 2026-12-08.
+Status: optional local adapter implemented; [implementation and evaluation](handoff.md). 2026-12-08.
 
 ## Research question
 

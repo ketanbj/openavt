@@ -55,10 +55,15 @@ class AuthorizationPolicy(Protocol):
 
 
 class Gateway:
-    def __init__(self, policy: AuthorizationPolicy, *, request_timeout: float = 15):
+    def __init__(
+        self, policy: AuthorizationPolicy, *, request_timeout: float = 15, on_verified: Callable | None = None
+    ):
         if policy is None or not 0 < request_timeout <= 150:
             raise ValueError("a policy and bounded request timeout are required")
+        if on_verified is not None and not callable(on_verified):
+            raise ValueError("on_verified must be an async server-side observer")
         self.policy, self.request_timeout = policy, request_timeout
+        self.on_verified = on_verified
         self.handlers: dict[str, tuple[Callable, Callable]] = {}
         self.requests = self.executions = self.denials = 0
 
@@ -167,7 +172,25 @@ class Gateway:
                                 except Exception:
                                     response.update(result="error", reason="authorization_unavailable")
                                 else:
-                                    await self._execute(handler, request, claims, response)
+                                    try:
+                                        if self.on_verified:
+                                            await self.on_verified(session, request, claims)
+                                    except Exception:
+                                        response.update(result="error", reason="handoff_unavailable")
+                                    else:
+                                        try:
+                                            # The observer may await downstream IO. Keep the
+                                            # policy's final check adjacent to the handler.
+                                            if self.on_verified and revalidate:
+                                                await revalidate(peer, request, claims)
+                                        except PermissionError:
+                                            pass
+                                        except Exception:
+                                            response.update(
+                                                result="error", reason="authorization_unavailable"
+                                            )
+                                        else:
+                                            await self._execute(handler, request, claims, response)
                 if response["result"] == "denied":
                     self.denials += 1
                 await session.channel.send_json(response)

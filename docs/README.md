@@ -12,6 +12,7 @@ is enforced separately; ordinary speech remains outside that inner channel.
 | Understand the audio path | [Architecture](architecture.md) |
 | Understand identity versus delegated permission | [Authority](authority.md), [persistent authority CLI](authority-cli.md) |
 | Integrate a session/gateway or provider | [SDK integration](integration.md) |
+| Bind a verified request to a downstream observation | [Optional context handoff](handoff.md) |
 | Use QUIC, PAP or risk monitoring | [QUIC](quic.md), [PAP](pap.md), [risk](risk.md) |
 | Inspect measured results | [Verification](verification.md), [performance](performance.md) |
 | Reproduce the authority limitation study | [Method](authority-experiment.md), [recorded results](experiments/authority-2026-10-31.md) |

@@ -6,6 +6,7 @@ All source paths below are relative to the repository root.
 |---|---|---|
 | Public call/session API | `src/openavt/session.py`, `identity.py` | `tests/test_sdk.py` |
 | Receiving request/permission gate | `src/openavt/gateway.py` | `tests/test_sdk.py`, `test_pap.py` |
+| Optional context-bound voice observation | `src/openavt/handoff.py`, `scripts/benchmark_handoff.py` | `tests/test_handoff.py`; separate compatible shared core |
 | TLS engine | `src/openavt/tls.py`, `pki.py` | `tests/test_security.py` |
 | Reliable audio framing and FSK | `channel.py`, `protocol.py`, `modem.py` | `tests/test_streaming.py`, `test_security.py` |
 | Digital G.711 PCM modem | `src/openavt/pcm.py` | `tests/test_pcm.py` |

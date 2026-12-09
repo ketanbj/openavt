@@ -92,3 +92,11 @@ The business signer is separate from the AVA root; LLM output cannot change its 
 
 [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html) ·
 [Python MemoryBIO](https://docs.python.org/3/library/ssl.html#memory-bio-support)
+
+## Optional context handoff
+
+An opt-in gateway observer can sign a fresh, exactly bound observation of a
+server-authorized protected request. The receiver independently checks its own
+permission; the assertion establishes no completed effect, intent or physical
+presence. Voice-only handling remains unchanged. See [context handoff](handoff.md)
+for mapping, pinned trust, replay state and TLS/QUIC limits.
