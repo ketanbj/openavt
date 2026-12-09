@@ -133,4 +133,7 @@ synthetic request-ID versus context-digest controls. Results are exploratory
 local measurements; historical transport and publication evidence is unchanged.
 The standalone voice suite skips only shared-core interoperability cases when
 that separate optional implementation is absent; observer-gating and explicit
-missing-dependency tests still run.
+missing-dependency tests still run. A dedicated interoperability CI job checks
+out an exact published shared-core revision and requires its composition module
+before running every handoff case, so the cross-repository checks cannot silently
+skip because the optional dependency is absent.
